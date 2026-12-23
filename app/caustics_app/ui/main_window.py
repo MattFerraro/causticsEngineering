@@ -41,7 +41,18 @@ from ..engine.caustics_solver import (
     engineer_caustics,
 )
 from ..engine.exporters import export_3mf, export_obj, export_stl
-from ..engine.image_processor import ImageAdjustments, ProcessedImage, process_image
+from ..engine.image_processor import (
+    ImageAdjustments,
+    ProcessedImage,
+    process_image,
+    save_working_image,
+)
+from ..engine.project_io import (
+    PROJECT_FILE_EXTENSION,
+    ProjectData,
+    load_project,
+    save_project,
+)
 from .calibration_dialog import CalibrationDialog
 from .crop_dialog import CropDialog
 from .gl_viewport import GLViewport
@@ -244,6 +255,7 @@ class MainWindow(QMainWindow):
         self._original_image: Image.Image | None = None
         self._crop_box: tuple[float, float, float, float] | None = None
         self._source_name: str = "None"
+        self._project_path: Path | None = None
         self._processed: ProcessedImage | None = None
         self._mesh_result: CausticMeshResult | None = None
         self._worker: SolverWorker | None = None
@@ -276,11 +288,40 @@ class MainWindow(QMainWindow):
         menubar = self.menuBar()
 
         file_menu = menubar.addMenu("&File")
+        act_open_proj = QAction("Open &Project...", self)
+        act_open_proj.setShortcut("Ctrl+Shift+O")
+        act_open_proj.setToolTip("Open a saved .caustic project file.")
+        act_open_proj.setStatusTip("Open a saved .caustic project file.")
+        act_open_proj.triggered.connect(self._on_open_project_dialog)
+        file_menu.addAction(act_open_proj)
+
+        act_save_proj = QAction("&Save Project", self)
+        act_save_proj.setShortcut("Ctrl+S")
+        act_save_proj.setToolTip("Save the current project (source image, adjustments, crop, optical and viewport settings).")
+        act_save_proj.setStatusTip("Save the current project to a .caustic file.")
+        act_save_proj.triggered.connect(self._on_save_project)
+        file_menu.addAction(act_save_proj)
+
+        act_save_proj_as = QAction("Save Project &As...", self)
+        act_save_proj_as.setShortcut("Ctrl+Shift+S")
+        act_save_proj_as.setToolTip("Save the current project to a new .caustic file.")
+        act_save_proj_as.setStatusTip("Save the current project to a new .caustic file.")
+        act_save_proj_as.triggered.connect(self._on_save_project_as)
+        file_menu.addAction(act_save_proj_as)
+
+        file_menu.addSeparator()
         act_open = QAction("&Open Image...", self)
         act_open.setShortcut("Ctrl+O")
         act_open.setToolTip("Load a source image from disk to generate a caustic mesh.")
         act_open.triggered.connect(self._on_open_image_dialog)
         file_menu.addAction(act_open)
+
+        act_save_img = QAction("Save &Working Image...", self)
+        act_save_img.setShortcut("Ctrl+Shift+I")
+        act_save_img.setToolTip("Save the current cropped and adjusted working image (or normalized target) at full cropped resolution.")
+        act_save_img.setStatusTip("Save the current working image to a file.")
+        act_save_img.triggered.connect(self._on_save_working_image)
+        file_menu.addAction(act_save_img)
 
         act_sample = QAction("Load &Cat Sample", self)
         act_sample.triggered.connect(self._on_load_sample)
@@ -1298,6 +1339,201 @@ class MainWindow(QMainWindow):
             return
         self.load_image_file(sample, trigger_generate=True)
 
+    def _update_window_title(self) -> None:
+        if self._project_path is not None:
+            self.setWindowTitle(f"Caustics Engineering Studio — {self._project_path.name}")
+        else:
+            self.setWindowTitle("Caustics Engineering Studio")
+
+    def _build_project_data(self) -> ProjectData:
+        snap = self._capture_snapshot()
+        viewport_state: dict[str, object] = {
+            "view_mode": self.viewport.view_mode,
+            "wire_submode": self.viewport.wire_submode,
+            "point_size": float(self.viewport.point_size),
+            "solid_high_contrast": bool(self.viewport.solid_high_contrast),
+            "solid_shadows": bool(self.viewport.solid_shadows),
+            "preview_show_caustic": bool(self.viewport.preview_show_caustic),
+            "projection_mode": self.viewport.projection_mode,
+            "camera": {
+                "azimuth_deg": float(self.viewport.azimuth_deg),
+                "elevation_deg": float(self.viewport.elevation_deg),
+                "distance": float(self.viewport.distance),
+                "target": [float(v) for v in self.viewport.target.tolist()],
+            },
+        }
+        return ProjectData(
+            source_name=self._source_name,
+            source_image=self._original_image.copy() if self._original_image is not None else None,
+            preview_mode=self._preview_mode,
+            brightness=snap.brightness,
+            contrast=snap.contrast,
+            hue=snap.hue,
+            saturation=snap.saturation,
+            gamma=snap.gamma,
+            blur=snap.blur,
+            invert=snap.invert,
+            crop_box=snap.crop_box,
+            resolution=snap.resolution,
+            iterations=snap.iterations,
+            material_name=snap.material_name,
+            refractive_index=snap.refractive_index,
+            focal_length_mm=snap.focal_length_mm,
+            canvas_size_mm=snap.canvas_size_mm,
+            base_thickness_mm=snap.base_thickness_mm,
+            viewport=viewport_state,
+        )
+
+    def _on_save_project(self) -> None:
+        if self._project_path is None:
+            self._on_save_project_as()
+            return
+        try:
+            saved = save_project(self._build_project_data(), self._project_path)
+            self._project_path = saved
+            self._update_window_title()
+            self.lbl_stage.setText(f"Saved project: {saved.name}")
+        except Exception as exc:
+            QMessageBox.critical(self, "Save Project Failed", f"Could not save project:\n{exc}")
+
+    def _on_save_project_as(self) -> None:
+        if self._project_path is not None:
+            default_name = str(self._project_path)
+        else:
+            stem = Path(self._source_name).stem if self._source_name != "None" else "caustics_project"
+            default_name = f"{stem}{PROJECT_FILE_EXTENSION}"
+        path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Save Project",
+            default_name,
+            f"Caustics Project (*{PROJECT_FILE_EXTENSION})",
+        )
+        if not path:
+            return
+        try:
+            saved = save_project(self._build_project_data(), path)
+            self._project_path = saved
+            self._update_window_title()
+            self.lbl_stage.setText(f"Saved project: {saved.name}")
+        except Exception as exc:
+            QMessageBox.critical(self, "Save Project Failed", f"Could not save project:\n{exc}")
+
+    def _on_open_project_dialog(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Open Project",
+            "",
+            f"Caustics Project (*{PROJECT_FILE_EXTENSION});;All Files (*)",
+        )
+        if path:
+            self.load_project_file(Path(path), trigger_generate=True)
+
+    def load_project_file(self, path: Path, trigger_generate: bool = True) -> None:
+        try:
+            proj = load_project(path)
+        except Exception as exc:
+            QMessageBox.critical(self, "Open Project Failed", f"Could not open project:\n{exc}")
+            return
+
+        self._original_image = proj.source_image.copy() if proj.source_image is not None else None
+        self._source_name = proj.source_name
+        short_name = (
+            self._source_name if len(self._source_name) <= 24 else f"...{self._source_name[-21:]}"
+        )
+        self._file_name_lbl.setText(short_name)
+        self._project_path = path
+        self._update_window_title()
+
+        snap = AppStateSnapshot(
+            brightness=proj.brightness,
+            contrast=proj.contrast,
+            hue=proj.hue,
+            saturation=proj.saturation,
+            gamma=proj.gamma,
+            blur=proj.blur,
+            invert=proj.invert,
+            crop_box=proj.crop_box,
+            resolution=proj.resolution,
+            iterations=proj.iterations,
+            material_name=proj.material_name,
+            refractive_index=proj.refractive_index,
+            focal_length_mm=proj.focal_length_mm,
+            canvas_size_mm=proj.canvas_size_mm,
+            base_thickness_mm=proj.base_thickness_mm,
+        )
+        self._apply_snapshot(snap)
+
+        self._preview_mode = proj.preview_mode if proj.preview_mode in ("adjusted", "target") else "adjusted"
+        self.btn_prev_adj.setChecked(self._preview_mode == "adjusted")
+        self.btn_prev_tgt.setChecked(self._preview_mode == "target")
+
+        if proj.viewport:
+            vp = proj.viewport
+            vm = str(vp.get("view_mode", "solid"))
+            if vm in ("wire", "solid", "preview"):
+                self._set_view_mode_btn(vm)
+            ws = str(vp.get("wire_submode", "wireframe"))
+            if ws in ("wireframe", "vertices"):
+                (self.btn_wire_frame if ws == "wireframe" else self.btn_wire_verts).setChecked(True)
+                self._on_wire_submode_changed(ws)
+            pt = float(vp.get("point_size", 3.0))
+            self.sld_pt_size.setValue(int(round(max(1.0, min(8.0, pt)) * 10.0)))
+            self.btn_high_contrast.setChecked(bool(vp.get("solid_high_contrast", False)))
+            self.btn_shadows.setChecked(bool(vp.get("solid_shadows", True)))
+            self.btn_show_caustic.setChecked(bool(vp.get("preview_show_caustic", True)))
+            pm = str(vp.get("projection_mode", "perspective"))
+            if pm in ("perspective", "orthographic"):
+                self._set_projection_btn(pm)
+            cam = vp.get("camera")
+            if isinstance(cam, dict):
+                self.viewport.azimuth_deg = float(cam.get("azimuth_deg", self.viewport.azimuth_deg))
+                self.viewport.elevation_deg = float(cam.get("elevation_deg", self.viewport.elevation_deg))
+                self.viewport.distance = float(cam.get("distance", self.viewport.distance))
+                tgt = cam.get("target")
+                if isinstance(tgt, list) and len(tgt) == 3:
+                    self.viewport.target = np.array([float(v) for v in tgt], dtype=np.float64)
+                self.viewport.view_cube.sync_angles(self.viewport.azimuth_deg, self.viewport.elevation_deg)
+                self.viewport.update()
+
+        self._history.reset(self._capture_snapshot(), f"Opened {path.name}")
+        self._sync_undo_redo_ui()
+        if self._original_image is not None:
+            self._update_image_preview()
+            if trigger_generate:
+                self.generate_mesh()
+        else:
+            self._processed = None
+            self.preview_label.clear()
+            self.preview_label.setText("No image loaded")
+        self.lbl_stage.setText(f"Opened project: {path.name}")
+
+    def _on_save_working_image(self) -> None:
+        if self._original_image is None:
+            QMessageBox.information(self, "No Image", "Load an image before saving the working image.")
+            return
+        stem = Path(self._source_name).stem if self._source_name != "None" else "caustics"
+        suffix = "_target.png" if self._preview_mode == "target" else "_working.png"
+        path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Save Working Image",
+            f"{stem}{suffix}",
+            "PNG Image (*.png);;JPEG Image (*.jpg *.jpeg);;BMP Image (*.bmp);;WebP Image (*.webp);;TIFF Image (*.tif *.tiff)",
+        )
+        if not path:
+            return
+        try:
+            saved = save_working_image(
+                self._original_image,
+                path,
+                self._current_adjustments(),
+                crop_box=self._crop_box,
+                mode=self._preview_mode,
+                blur_reference_res=int(self.cmb_resolution.currentData()),
+            )
+            self.lbl_stage.setText(f"Saved working image: {saved.name}")
+        except Exception as exc:
+            QMessageBox.critical(self, "Save Image Failed", f"Could not save working image:\n{exc}")
+
     def load_image_file(self, path: Path, trigger_generate: bool = False) -> None:
         try:
             with Image.open(path) as im:
@@ -1306,6 +1542,8 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "Image Load Failed", f"Could not open image:\n{exc}")
             return
         self._crop_box = None
+        self._project_path = None
+        self._update_window_title()
         self._update_crop_button_label()
         self._source_name = path.name
         short_name = path.name if len(path.name) <= 24 else f"...{path.name[-21:]}"

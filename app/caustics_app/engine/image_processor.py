@@ -8,6 +8,7 @@ slider has a real, visible impact on the normalized caustic target and mesh.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 from PIL import Image
@@ -145,17 +146,12 @@ def apply_crop(
     return rgb_img.crop((left, top, right, bottom))
 
 
-def process_image(
-    pil_image: Image.Image,
-    max_resolution: int,
+def _apply_adjustments_rgb(
+    rgb: np.ndarray,
     adjustments: ImageAdjustments,
-    crop_box: tuple[float, float, float, float] | None = None,
-) -> ProcessedImage:
-    """Apply optional crop and adjustments, producing previews and solver input arrays."""
-    cropped = apply_crop(pil_image, crop_box)
-    resized = resize_preserving_aspect(cropped, max_resolution)
-    rgb = np.asarray(resized, dtype=np.float32) / 255.0
-
+    blur_scale: float = 1.0,
+) -> np.ndarray:
+    """Apply hue, saturation, contrast, brightness, gamma, invert, and blur in [0, 1] RGB."""
     # 1. Hue rotation & saturation scaling before luminance conversion
     if abs(adjustments.hue) > 1e-4 or abs(adjustments.saturation - 1.0) > 1e-4:
         h, s, l = _rgb_to_hsl(rgb)
@@ -182,9 +178,25 @@ def process_image(
         rgb = 1.0 - rgb
 
     # 5. Optional Gaussian smoothing
-    if adjustments.blur > 1e-3:
-        rgb = gaussian_filter(rgb, sigma=(float(adjustments.blur), float(adjustments.blur), 0.0))
+    sigma = float(adjustments.blur) * max(float(blur_scale), 1e-3)
+    if sigma > 1e-3:
+        rgb = gaussian_filter(rgb, sigma=(sigma, sigma, 0.0))
         rgb = np.clip(rgb, 0.0, 1.0)
+
+    return rgb
+
+
+def process_image(
+    pil_image: Image.Image,
+    max_resolution: int,
+    adjustments: ImageAdjustments,
+    crop_box: tuple[float, float, float, float] | None = None,
+) -> ProcessedImage:
+    """Apply optional crop and adjustments, producing previews and solver input arrays."""
+    cropped = apply_crop(pil_image, crop_box)
+    resized = resize_preserving_aspect(cropped, max_resolution)
+    rgb = np.asarray(resized, dtype=np.float32) / 255.0
+    rgb = _apply_adjustments_rgb(rgb, adjustments, blur_scale=1.0)
 
     adjusted_rgb_uint8 = np.clip(rgb * 255.0 + 0.5, 0.0, 255.0).astype(np.uint8)
 
@@ -213,3 +225,58 @@ def process_image(
         gray_grid=gray,
         normalized_grid=normalized,
     )
+
+
+def render_working_image(
+    pil_image: Image.Image,
+    adjustments: ImageAdjustments,
+    crop_box: tuple[float, float, float, float] | None = None,
+    mode: str = "adjusted",
+    blur_reference_res: int = 128,
+) -> Image.Image:
+    """Render the cropped working image at full cropped resolution ('adjusted' RGB or 'target' grayscale)."""
+    cropped = apply_crop(pil_image, crop_box)
+    rgb = np.asarray(cropped, dtype=np.float32) / 255.0
+    blur_scale = max(cropped.size) / max(1, int(blur_reference_res))
+    rgb = _apply_adjustments_rgb(rgb, adjustments, blur_scale=blur_scale)
+
+    if mode == "target":
+        gray = (
+            0.299 * rgb[..., 0].astype(np.float64)
+            + 0.587 * rgb[..., 1].astype(np.float64)
+            + 0.114 * rgb[..., 2].astype(np.float64)
+        )
+        gray = np.clip(gray, 0.01, 1.0)
+        total = float(np.sum(gray))
+        normalized = gray * (gray.size / max(total, 1e-12))
+        p995 = max(float(np.percentile(normalized, 99.5)), 1e-6)
+        gray_u8 = np.clip((normalized / p995) * 255.0, 0.0, 255.0).astype(np.uint8)
+        return Image.fromarray(gray_u8, mode="L")
+
+    rgb_u8 = np.clip(rgb * 255.0 + 0.5, 0.0, 255.0).astype(np.uint8)
+    return Image.fromarray(rgb_u8, mode="RGB")
+
+
+def save_working_image(
+    pil_image: Image.Image,
+    filepath: str | Path,
+    adjustments: ImageAdjustments,
+    crop_box: tuple[float, float, float, float] | None = None,
+    mode: str = "adjusted",
+    blur_reference_res: int = 128,
+) -> Path:
+    """Save the cropped and adjusted working image at full cropped resolution."""
+    out_path = Path(filepath)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    img = render_working_image(
+        pil_image,
+        adjustments,
+        crop_box=crop_box,
+        mode=mode,
+        blur_reference_res=blur_reference_res,
+    )
+    save_kwargs: dict[str, object] = {}
+    if out_path.suffix.lower() in (".jpg", ".jpeg"):
+        save_kwargs["quality"] = 95
+    img.save(out_path, **save_kwargs)
+    return out_path

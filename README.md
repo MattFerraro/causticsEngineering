@@ -53,6 +53,7 @@ All original Julia source files (`src/`, `examples/`, `docs/`, `run.jl`, `Projec
 
 ### 6. Multi-Format Export & Tool Hints
 - Watertight **`.OBJ`**, binary **`.STL`**, and compressed **`.3MF`** all export in **millimeters (Z-up)**.
+- **Project files & working image export (top `File` menu):** Save/open self-contained **`.caustic`** project archives (embedding the lossless source image plus all adjustments, crop, optical, and viewport settings) and save the cropped/adjusted working image (or normalized target) at full cropped resolution.
 - **Usability:** Hover tooltips on controls and scroll-wheel-safe numeric fields in Canvas Size and Mesh & Optical Settings.
 
 ---
@@ -144,7 +145,11 @@ Once a mesh is generated, export buttons activate in the sidebar footer (and `Fi
 
 | Shortcut | Action |
 |---|---|
+| `Ctrl+Shift+O` | Open `.caustic` project |
+| `Ctrl+S` | Save project |
+| `Ctrl+Shift+S` | Save project as |
 | `Ctrl+O` | Open source image |
+| `Ctrl+Shift+I` | Save working image |
 | `Ctrl+E` | Export `.OBJ` |
 | `Ctrl+Z` | Undo |
 | `Ctrl+Y` / `Ctrl+Shift+Z` | Redo |

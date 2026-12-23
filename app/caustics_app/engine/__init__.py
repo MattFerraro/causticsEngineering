@@ -27,7 +27,20 @@ from .caustics_solver import (
     find_collapse_time_triangle,
 )
 from .exporters import export_3mf, export_obj, export_stl
-from .image_processor import ImageAdjustments, ProcessedImage, apply_crop, process_image
+from .image_processor import (
+    ImageAdjustments,
+    ProcessedImage,
+    apply_crop,
+    process_image,
+    render_working_image,
+    save_working_image,
+)
+from .project_io import (
+    PROJECT_FILE_EXTENSION,
+    ProjectData,
+    load_project,
+    save_project,
+)
 from .poisson_dct import (
     discrete_neumann_laplacian,
     relax_sor_reference,
@@ -39,7 +52,9 @@ __all__ = [
     "MATERIAL_PRESETS",
     "CausticMeshResult",
     "ImageAdjustments",
+    "PROJECT_FILE_EXTENSION",
     "ProcessedImage",
+    "ProjectData",
     "SolverParams",
     "apply_crop",
     "discrete_neumann_laplacian",
@@ -54,8 +69,12 @@ __all__ = [
     "generate_twin_edge_prism",
     "generate_vernier_multi_split_scale",
     "lens_focal_length_mm",
+    "load_project",
     "process_image",
     "relax_sor_reference",
+    "render_working_image",
+    "save_project",
+    "save_working_image",
     "solve_ior_brewster_angle",
     "solve_ior_calibration_lens",
     "solve_ior_min_deviation_prism",
