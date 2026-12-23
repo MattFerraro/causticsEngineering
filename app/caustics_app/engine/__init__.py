@@ -1,0 +1,70 @@
+"""Image processing, Poisson solver, caustic mesh generation, and exporters."""
+
+from .calibration_parts import (
+    export_sliding_ruler_svg,
+    generate_calibration_lens,
+    generate_sliding_split_line_part,
+    generate_twin_edge_prism,
+    generate_vernier_multi_split_scale,
+    lens_focal_length_mm,
+    solve_ior_brewster_angle,
+    solve_ior_calibration_lens,
+    solve_ior_min_deviation_prism,
+    solve_ior_sliding_ruler,
+    solve_ior_tilted_slab,
+    solve_ior_tir_critical_angle,
+    solve_ior_twin_edge_prism,
+    solve_ior_vernier_column,
+    solve_wedge_angle_deg_for_ior,
+    wedge_deflection_mm,
+)
+from .caustics_solver import (
+    ACRYLIC_REFRACTIVE_INDEX,
+    MATERIAL_PRESETS,
+    CausticMeshResult,
+    SolverParams,
+    engineer_caustics,
+    find_collapse_time_triangle,
+)
+from .exporters import export_3mf, export_obj, export_stl
+from .image_processor import ImageAdjustments, ProcessedImage, apply_crop, process_image
+from .poisson_dct import (
+    discrete_neumann_laplacian,
+    relax_sor_reference,
+    solve_neumann_poisson,
+)
+
+__all__ = [
+    "ACRYLIC_REFRACTIVE_INDEX",
+    "MATERIAL_PRESETS",
+    "CausticMeshResult",
+    "ImageAdjustments",
+    "ProcessedImage",
+    "SolverParams",
+    "apply_crop",
+    "discrete_neumann_laplacian",
+    "engineer_caustics",
+    "export_3mf",
+    "export_obj",
+    "export_sliding_ruler_svg",
+    "export_stl",
+    "find_collapse_time_triangle",
+    "generate_calibration_lens",
+    "generate_sliding_split_line_part",
+    "generate_twin_edge_prism",
+    "generate_vernier_multi_split_scale",
+    "lens_focal_length_mm",
+    "process_image",
+    "relax_sor_reference",
+    "solve_ior_brewster_angle",
+    "solve_ior_calibration_lens",
+    "solve_ior_min_deviation_prism",
+    "solve_ior_sliding_ruler",
+    "solve_ior_tilted_slab",
+    "solve_ior_tir_critical_angle",
+    "solve_ior_twin_edge_prism",
+    "solve_ior_vernier_column",
+    "solve_neumann_poisson",
+    "solve_wedge_angle_deg_for_ior",
+    "wedge_deflection_mm",
+]
